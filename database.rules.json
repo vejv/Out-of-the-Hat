@@ -36,6 +36,9 @@
         },
         "game": {
           ".write": "auth != null && root.child('rooms').child($code).child('players').child(auth.uid).exists()"
+        },
+        "stickers": {
+          ".write": "auth != null && auth.token.email != null && auth.token.email_verified === true && root.child('rooms').child($code).child('players').child(auth.uid).exists() && (auth.token.email === 'ADMIN_EMAIL' || root.child('approved').child(auth.token.email.toLowerCase().replace('.', ',')).exists())"
         }
       }
     }

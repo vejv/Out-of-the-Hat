@@ -15,14 +15,14 @@ if (params.has('test')) await setPersistence(auth, inMemoryPersistence);
 
 const CATS = [['person','Person'],['place','Place'],['thing','Thing']];
 const ROUNDS = ['', {name:'Describe it', rule:'Talk all you want, just never say a word on the slip.'},
-  {name:'One word', rule:"One clue word. That's it. And it can't be a word from the slip."},
-  {name:'Act it out', rule:'Zip it! No words, no sounds. Act it out.'}];
+  {name:'Act it out', rule:'Zip it! No words, no sounds. Act it out.'},
+  {name:'One word', rule:"One clue word. That's it. And it can't be a word from the slip."}];
 const TC = ['#ffe23f','#00d1c1','#ff8a00','#9bff3a','#5cc8ff','#ff7ad9','#c8a2ff','#ff5a5a','#7dffb2','#ffb38a'];
 const PARTY = ['#ffe23f','#00d1c1','#ff8a00','#9bff3a','#5cc8ff','#fff'];
 const EMOJI = ['🤪','😎','🥳','🤠','🤡','🙈','😜','🤓','👻','🦄','🐸','🍕','🎩','🤯','😏','🐶'];
 const SAY = {point:['Nailed it!','Big brain!','Ding ding ding!','Easy money!','Sheesh!','Too easy!','GOAT behavior.','Cheers to that!','Get in!'],
   pass:['Booo!','Really?!','Yikes.','Nope!','Chicken!','Skip it!','Weak sauce.'],
-  round:{1:"Let's gooo!",2:'One word. ONE.',3:'Charades time!'},
+  round:{1:"Let's gooo!",2:'Charades time!',3:'One word. ONE.'},
   ready:['You got this!','No pressure...','Don\'t choke!','Make us proud!','Hydrate first.']};
 const LOCAL = 'ooth-mp-v1';
 const DAY = 86400000;
@@ -43,7 +43,7 @@ let offset = 0; const now = () => Date.now() + offset;
 const L = (() => {try {return JSON.parse(localStorage.getItem(LOCAL)) || {}} catch (e) {return {}}})();
 const saveL = () => {try {localStorage.setItem(LOCAL, JSON.stringify(L))} catch (e) {}};
 let user = null, isAdmin = false, isApproved = false;
-let lastPaused = false;
+let lastPaused = false; const stickerTry = {};
 let code = null, R = null, unsubRoom = null, view = {name: 'home'}, lastKey = '', showUntil = 0, lastCur = null, lastEv = null, lastPhase = null, sel = null;
 
 /* ---------- fx ---------- */
@@ -104,7 +104,7 @@ const tx = fn => runTransaction(gref(), g => {if (!g) return g; return fn(g) ===
 /* ---------- auth ---------- */
 onAuthStateChanged(auth, async u => {
   if (!u) {try {await signInAnonymously(auth)} catch (e) {app.innerHTML = `<section class="card center"><h2>Can't connect</h2><p class="muted">${esc(e.message)}</p></section>`} return}
-  user = u; isAdmin = false; isApproved = false;
+  user = u; isAdmin = false; isApproved = false; const wasView = view.name;
   if (u.email) {
     try {await get(ref(db, 'approved')); isAdmin = true} catch (e) {isAdmin = false}
     if (!isAdmin) try {isApproved = (await get(ref(db, 'approved/' + emailKey(u.email)))).exists()} catch (e) {}
@@ -118,7 +118,7 @@ onAuthStateChanged(auth, async u => {
   if (L.code && L.uid === u.uid && !code) {
     try {const m = await get(ref(db, `rooms/${L.code}/players/${u.uid}`)); if (m.exists()) return enterRoom(L.code)} catch (e) {}
   }
-  if (!code) {view = {name: 'home'}; render(true)}
+  if (!code) {view = {name: wasView === 'host' ? 'host' : 'home'}; render(true)}
 });
 onValue(ref(db, '.info/serverTimeOffset'), s => offset = s.val() || 0);
 onValue(ref(db, '.info/connected'), s => {if (s.val() && code && user) {const p = rpath(`players/${user.uid}/online`); onDisconnect(p).set(false); set(p, true).catch(() => {})}});
@@ -162,6 +162,7 @@ function leaveRoom(quiet) {
   history.replaceState(null, '', location.pathname + location.search); view = {name: 'home'}; render(true);
 }
 function hostDuties() {
+  if (isApproved && !R.stickers && !stickerTry[code]) {stickerTry[code] = 1; get(ref(db, 'stickers/family')).then(s => s.exists() && set(rpath('stickers'), s.val())).catch(e => console.warn(e))}
   if (!isHost()) return;
   const o = arr(R.order), ps = Object.keys(R.players || {}).filter(u => R.players[u].name), add = ps.filter(u => !o.includes(u)).sort((a, b) => (R.players[a].joined || 0) - (R.players[b].joined || 0));
   if (add.length) set(rpath('order'), o.concat(add));
@@ -274,7 +275,7 @@ home() {const who = user && user.email;
   </section>`},
 host() {return `<form class="card slips" id="hostForm" autocomplete="off"><h3 style="font-size:28px">Host a game</h3>
    <label class="field"><span>Your name</span><input name="name" maxlength="20" required value="${nameVal()}" placeholder="Your name"></label>
-   ${isApproved ? `<label class="pl"><input type="checkbox" name="photos" checked style="width:24px;height:24px"> <b>Use the family photo stickers</b></label>` : `<p class="small muted" style="margin:0">Playing with cartoon stickers. Approved hosts can sign in on the home screen for family photos.</p>`}
+   ${isApproved ? `<label class="pl"><input type="checkbox" name="photos" checked style="width:24px;height:24px"> <b>Use the family photo stickers</b></label>` : (user && user.email ? `<p class="small muted" style="margin:0">${esc(user.email)} isn't an approved host yet, so this game uses cartoon stickers.</p>` : `<p class="small muted" style="margin:0">This game will use cartoon stickers. Approved host? <button class="link" type="button" data-act="google">Sign in first for family photos</button></p>`)}
    <button class="btn" type="submit">Create the game</button><button class="link" type="button" data-act="home">Back</button></form>`},
 join() {return `<section class="hero">${HAT}<h1 class="pop-title" style="font-size:clamp(40px,11vw,60px)">You're invited!</h1></section>
   <form class="card slips" id="joinForm" autocomplete="off">
@@ -292,7 +293,7 @@ lobby() {const o = order(), host = isHost(), st = R.settings || {}, tm = []; for
   const ok = o.length >= 4 && o.length % 2 === 0;
   return `<section class="card center"><span class="chip">Game code</span><div class="code">${esc(code)}</div>
     <button class="btn alt" data-act="share" style="font-size:20px">Invite people (iMessage, text…)</button>
-    <p class="small muted" style="margin:0">Or they open this site and type the code.</p></section>
+    <p class="small muted" style="margin:0">Or they open this site and type the code.</p>${isHost() && !R.stickers ? `<p class="small muted" style="margin:0">No family photos in this game. They show up when an approved host who's signed in hosts or joins.</p>` : ''}</section>
    <section class="card"><h3 style="font-size:26px">Teams</h3><p class="muted small" style="margin:2px 0 8px">${host ? 'Tap two people to swap them. Partners share a row.' : 'The host is setting up teams.'}</p>
     <div class="teams">${tm.map((p, t) => `<div class="team" style="--tc:${tc(t)}"><span>Team ${t + 1}</span>${p.map(u => u ? `<button class="who${sel === u ? ' sel' : ''}${u === user.uid ? ' me' : ''}" data-act="pickP" data-v="${u}">${players()[u].online === false ? '💤 ' : ''}${esc(pname(u))}</button>` : `<i class="empty">Waiting…</i>`).join('')}</div>`).join('')}</div>
     ${host ? `<div class="two" style="margin-top:12px"><button class="pass" data-act="shuffleTeams" style="font-size:17px">Shuffle teams</button>${sel && sel !== user.uid ? `<button class="pass" data-act="kick" data-v="${sel}" style="font-size:17px">Remove ${esc(pname(sel))}</button>` : '<span></span>'}</div>` : ''}</section>
