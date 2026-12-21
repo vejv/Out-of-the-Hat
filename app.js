@@ -44,7 +44,7 @@ const L = (() => {try {return JSON.parse(localStorage.getItem(LOCAL)) || {}} cat
 const saveL = () => {try {localStorage.setItem(LOCAL, JSON.stringify(L))} catch (e) {}};
 let user = null, isAdmin = false, isApproved = false;
 let lastPaused = false; const stickerTry = {};
-let code = null, R = null, unsubRoom = null, view = {name: 'home'}, lastKey = '', showUntil = 0, lastCur = null, lastEv = null, lastPhase = null, sel = null;
+let code = null, R = null, unsubRoom = null, view = {name: 'home'}, lastKey = '', showUntil = 0, lastCur = null, lastDrawn = 0, lastEv = null, lastPhase = null, sel = null;
 
 /* ---------- fx ---------- */
 function toast(m) {toastEl.textContent = m; toastEl.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => toastEl.classList.remove('on'), 3200)}
@@ -96,15 +96,20 @@ const roomRef = () => ref(db, `rooms/${code}`);
 
 function drawInto(g, exclude) {
   let pot = arr(g.pot);
+  if (!pot.length && (g.round || 1) >= 3) {
+    // Round 3 (one word): no fresh slips. Refill with the game's slips, skipping ones already guessed this turn.
+    const got = new Set(arr(g.got).concat(exclude || []));
+    pot = allSlipIds(g).filter(id => !got.has(id)); if (!pot.length) pot = allSlipIds(g).filter(id => id !== exclude);
+  }
   if (!pot.length) {
-    // Hat's empty mid-round: add a brand-new pop culture slip instead of reusing guessed ones. It stays for later rounds.
+    // Rounds 1-2: hat's empty mid-round, so add a brand-new pop culture slip instead of reusing guessed ones. It stays for later rounds.
     const used = new Set(Object.values(slips()).concat(Object.values(g.extra || {})).map(s => s.t));
-    const c = pick(CATS)[0], fresh = POP[c].filter(t => !used.has(t)), list = fresh.length ? fresh : POP[c];
+    const open = CATS.map(x => x[0]).filter(k => POP[k].some(t => !used.has(t))), c = pick(open.length ? open : CATS.map(x => x[0])), fresh = POP[c].filter(t => !used.has(t)), list = fresh.length ? fresh : POP[c];
     const id = 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     g.extra = g.extra || {}; g.extra[id] = {c, t: pick(list), by: 'hat'}; pot = [id]; g.fresh = (g.fresh || 0) + 1;
   }
   const pool = pot.length > 1 ? pot.filter(id => id !== exclude) : pot;
-  g.pot = pot; g.cur = pool[Math.random() * pool.length | 0] || null;
+  g.pot = pot; g.cur = pool[Math.random() * pool.length | 0] || null; g.drawn = (g.drawn || 0) + 1;
 }
 const tx = fn => runTransaction(gref(), g => {if (!g) return g; return fn(g) === false ? undefined : g}).catch(e => {console.error(e); toast('Connection hiccup. Try again.')});
 
@@ -186,7 +191,7 @@ function effects() {
     keepAwake(['play', 'ready', 'review', 'intro'].includes(g.phase));
     lastPhase = g.phase;
   }
-  if (g.cur !== lastCur || (lastPaused && !g.paused)) {lastCur = g.cur; showUntil = g.phase === 'play' && !g.paused ? Date.now() + 2000 : 0}
+  if (g.cur !== lastCur || (g.drawn || 0) !== lastDrawn || (lastPaused && !g.paused)) {lastCur = g.cur; lastDrawn = g.drawn || 0; lastPopShown = null; showUntil = g.phase === 'play' && !g.paused ? Date.now() + 2000 : 0}
   lastPaused = !!g.paused;
 }
 
@@ -227,6 +232,9 @@ const A = {
   randomRest() {const left = order().filter(u => !players()[u].done); if (left.length) update(roomRef(), randomSlips(left))},
   randomMine() {const f = document.getElementById('slipForm'); if (!f) return; const used = new Set();
     for (const [k] of CATS) for (const inp of f.querySelectorAll(`[name=${k}]`)) {let t; do t = pick(POP[k]); while (used.has(t)); used.add(t); inp.value = t}},
+  rollOne(k, b) {const inp = b.previousElementSibling, f = b.form; if (!inp || !f) return;
+    const used = new Set([...f.querySelectorAll('input[type=text]')].map(i => i.value.trim()).filter(Boolean)), list = POP[k].filter(t => !used.has(t));
+    inp.value = pick(list.length ? list : POP[k]); tone(660, .06, .08, 'triangle')},
   begin() {startGame(false)},
   intro() {tx(g => {if (g.phase !== 'intro') return false; g.phase = 'ready'; g.pos = 0; g.pot = allSlipIds(g); g.swap = 0; g.cur = null})},
   swap() {tx(g => {if (g.phase !== 'ready') return false; g.swap = (g.swap || 0) ^ 1})},
@@ -235,7 +243,7 @@ const A = {
     tx(g => {if (g.phase !== 'play' || g.paused || g.cur !== cur || !cur) return false; const t = arr(g.turnOrder)[g.pos];
       g.got = arr(g.got).concat(cur); g.flags = g.flags || {}; g.flags[cur] = true; g.pot = arr(g.pot).filter(x => x !== cur);
       const sc = arr(g.scores[t]); sc[(g.round || 1) - 1] = (sc[(g.round || 1) - 1] || 0) + 1; g.scores[t] = sc;
-      g.ev = {k: 'point', n: ((g.ev && g.ev.n) || 0) + 1}; drawInto(g)})},
+      g.ev = {k: 'point', n: ((g.ev && g.ev.n) || 0) + 1}; drawInto(g, cur)})},
   pass() {const cur = G().cur; tx(g => {if (g.phase !== 'play' || g.paused || g.cur !== cur) return false; g.ev = {k: 'pass', n: ((g.ev && g.ev.n) || 0) + 1}; drawInto(g, cur)})},
   peek() {if (G().paused) return; showUntil = Date.now() + 2000; render(true)},
   pause() {tx(g => {if (g.phase !== 'play') return false; if (g.paused) {g.endAt = now() + (g.left || 0); g.paused = false} else {g.left = g.endAt - now(); g.paused = true}})},
@@ -315,7 +323,7 @@ writing() {const me = players()[user.uid] || {}, per = R.settings?.per || 2, o =
     <button class="btn" data-act="begin" ${done === o.length && o.length >= 4 && o.length % 2 === 0 ? '' : 'disabled'}>Start the game!</button>
     ${done < o.length ? `<button class="pass" data-act="randomRest" style="font-size:17px">Fill in random slips for anyone still writing</button>` : ''}</section>` : '';
   if (!me.done) return `<form class="card slips" id="slipForm" autocomplete="off"><div><span class="chip">${esc(pname(user.uid))}'s secret slips</span></div>
-    ${CATS.map(([k, l]) => `<div class="cat-${k}"><h3>${l}</h3><div class="grid">${Array.from({length: per}, (_, j) => `<input type="text" name="${k}" maxlength="60" placeholder="${l}${per > 1 ? ' ' + (j + 1) : ''}" required>`).join('')}</div></div>`).join('')}
+    ${CATS.map(([k, l]) => `<div class="cat-${k}"><h3>${l}</h3><div class="grid">${Array.from({length: per}, (_, j) => `<div class="row"><input type="text" name="${k}" maxlength="60" placeholder="${l}${per > 1 ? ' ' + (j + 1) : ''}" required><button type="button" class="dice" data-act="rollOne" data-v="${k}" aria-label="Random ${l}">🎲</button></div>`).join('')}</div></div>`).join('')}
     <button class="pass" type="button" data-act="randomMine" style="font-size:17px">Fill mine with random pop culture</button>
     <button class="btn" type="submit">Toss them in the hat!</button></form>${hostBox}`;
   return `<section class="card center"><h2>You're in the hat!</h2>${says(done === o.length ? 'Everybody\'s done!' : 'Waiting on the slowpokes…')}${status}</section>${hostBox}`},
