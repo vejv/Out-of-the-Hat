@@ -1,0 +1,43 @@
+{
+  "rules": {
+    "approved": {
+      ".read": "auth != null && auth.token.email === 'ADMIN_EMAIL' && auth.token.email_verified === true",
+      ".write": "auth != null && auth.token.email === 'ADMIN_EMAIL' && auth.token.email_verified === true",
+      "$k": {
+        ".read": "auth != null && auth.token.email != null && auth.token.email.toLowerCase().replace('.', ',') === $k"
+      }
+    },
+    "stickers": {
+      ".read": "auth != null && auth.token.email != null && auth.token.email_verified === true && (auth.token.email === 'ADMIN_EMAIL' || root.child('approved').child(auth.token.email.toLowerCase().replace('.', ',')).exists())",
+      ".write": "auth != null && auth.token.email === 'ADMIN_EMAIL' && auth.token.email_verified === true"
+    },
+    "roomIndex": {
+      ".read": "auth != null",
+      "$code": {
+        ".write": "auth != null && (newData.exists() ? (!data.exists() && newData.isNumber()) : (data.val() < now - 86400000 || root.child('rooms').child($code).child('host').val() === auth.uid))"
+      }
+    },
+    "rooms": {
+      "$code": {
+        ".read": "auth != null && (data.child('host').val() === auth.uid || data.child('players').child(auth.uid).exists())",
+        ".write": "auth != null && ((!data.exists() && newData.child('host').val() === auth.uid) || data.child('host').val() === auth.uid || (!newData.exists() && data.child('createdAt').val() < now - 86400000))",
+        "meta": {
+          ".read": "auth != null"
+        },
+        "players": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($code).child('meta').exists()"
+          }
+        },
+        "slips": {
+          "$id": {
+            ".write": "auth != null && root.child('rooms').child($code).child('players').child(auth.uid).exists() && (!newData.exists() || newData.child('by').val() === auth.uid)"
+          }
+        },
+        "game": {
+          ".write": "auth != null && root.child('rooms').child($code).child('players').child(auth.uid).exists()"
+        }
+      }
+    }
+  }
+}
