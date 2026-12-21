@@ -84,7 +84,8 @@ const tname = t => (teams()[t] || []).map(pname).join(' & ');
 const myTeam = () => teams().findIndex(p => p.includes(user.uid));
 const isHost = () => R && R.host === user.uid;
 const slips = () => R && R.slips || {};
-const slip = id => slips()[id];
+const slip = id => slips()[id] || (G().extra || {})[id];
+const allSlipIds = g => Object.keys(slips()).concat(Object.keys(g.extra || {}));
 const score = t => arr((G().scores || {})[t]).reduce((a, b) => a + (b || 0), 0);
 const curTeam = () => arr(G().turnOrder)[G().pos || 0];
 const describer = () => {const t = curTeam(), p = teams()[t] || []; return p[((G().round || 1) - 1 + (G().swap || 0)) % 2]};
@@ -95,7 +96,13 @@ const roomRef = () => ref(db, `rooms/${code}`);
 
 function drawInto(g, exclude) {
   let pot = arr(g.pot);
-  if (!pot.length) {pot = Object.keys(slips()); g.refilled = (g.refilled || 0) + 1}
+  if (!pot.length) {
+    // Hat's empty mid-round: add a brand-new pop culture slip instead of reusing guessed ones. It stays for later rounds.
+    const used = new Set(Object.values(slips()).concat(Object.values(g.extra || {})).map(s => s.t));
+    const c = pick(CATS)[0], fresh = POP[c].filter(t => !used.has(t)), list = fresh.length ? fresh : POP[c];
+    const id = 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    g.extra = g.extra || {}; g.extra[id] = {c, t: pick(list), by: 'hat'}; pot = [id]; g.fresh = (g.fresh || 0) + 1;
+  }
   const pool = pot.length > 1 ? pot.filter(id => id !== exclude) : pot;
   g.pot = pot; g.cur = pool[Math.random() * pool.length | 0] || null;
 }
@@ -221,7 +228,7 @@ const A = {
   randomMine() {const f = document.getElementById('slipForm'); if (!f) return; const used = new Set();
     for (const [k] of CATS) for (const inp of f.querySelectorAll(`[name=${k}]`)) {let t; do t = pick(POP[k]); while (used.has(t)); used.add(t); inp.value = t}},
   begin() {startGame(false)},
-  intro() {tx(g => {if (g.phase !== 'intro') return false; g.phase = 'ready'; g.pos = 0; g.pot = Object.keys(slips()); g.swap = 0; g.cur = null})},
+  intro() {tx(g => {if (g.phase !== 'intro') return false; g.phase = 'ready'; g.pos = 0; g.pot = allSlipIds(g); g.swap = 0; g.cur = null})},
   swap() {tx(g => {if (g.phase !== 'ready') return false; g.swap = (g.swap || 0) ^ 1})},
   go() {tune([392, 523, 784], 90); tx(g => {if (g.phase !== 'ready') return false; g.phase = 'play'; g.got = []; g.flags = {}; g.paused = false; drawInto(g); g.endAt = now() + (R.settings?.secs || 60) * 1000})},
   point(v, b) {const cur = G().cur; if (b) {const [x, y] = center(b); burst(x, y); plus(x, y)}
@@ -327,7 +334,7 @@ ready() {const t = curTeam(), d = describer(), q = guesser(), mine = myTeam() ==
 play() {const g = G(), d = describer(), me = d === user.uid, s = slip(g.cur), rem = g.paused ? g.left : g.endAt - now(), vis = me && !g.paused && Date.now() < showUntil;
   const timer = `<div class="timer${rem <= 10000 ? ' low' : ''}${rem <= 5000 ? ' panic' : ''}" id="tm"><div class="clock" id="clock" style="--p:${Math.max(0, rem / ((R.settings?.secs || 60) * 10))}"><span class="big" id="time">${fmt(rem)}</span></div><div class="got"><span>Points this turn</span><b>${arr(g.got).length}</b></div>${me ? `<button class="ghost" data-act="pause" style="min-height:44px">${g.paused ? 'Resume' : 'Pause'}</button>` : ''}</div>`;
   if (!me) return `${timer}<div class="watch">${g.paused ? '<span class="big">Paused</span>' : `<span class="chip">${esc(tname(curTeam()))}</span><span class="big">${esc(pname(d))} is describing</span><span class="rule" style="font-size:18px">${myTeam() === curTeam() ? 'Guess out loud!' : 'No helping. Mouths shut!'}</span>`}</div><div class="meta"><span>Round ${g.round}: ${ROUNDS[g.round].name}</span><span>${arr(g.pot).length} in the hat</span></div>`;
-  return `${timer}<button class="slip${vis && lastPopShown !== g.cur ? ' pop' : ''}" data-act="peek" aria-label="Show the slip for 2 seconds">${g.paused ? `<span class="big">Paused</span><span class="hint">Slip hidden</span>` : (vis ? `<span class="chip">${s ? CATS.find(c => c[0] === s.c)[1] : ''}</span><span class="big">${s ? esc(s.t) : ''}</span><span class="hint">Hides in 2 seconds</span>` : `<span class="q">?</span><span class="hint">Hidden. Tap to peek again</span>`)}</button>
+  return `${timer}<button class="slip${vis && lastPopShown !== g.cur ? ' pop' : ''}" data-act="peek" aria-label="Show the slip for 2 seconds">${g.paused ? `<span class="big">Paused</span><span class="hint">Slip hidden</span>` : (vis ? `<span class="chip">${s ? CATS.find(c => c[0] === s.c)[1] + (s.by === 'hat' ? ' · fresh from the hat' : '') : ''}</span><span class="big">${s ? esc(s.t) : ''}</span><span class="hint">Hides in 2 seconds</span>` : `<span class="q">?</span><span class="hint">Hidden. Tap to peek again</span>`)}</button>
    <div class="acts"><button class="pass" data-act="pass" ${g.paused ? 'disabled' : ''}>Pass</button><button class="btn" data-act="point" ${g.paused ? 'disabled' : ''}>Point!</button></div>
    <div class="meta"><span>Round ${g.round}: ${ROUNDS[g.round].name}</span><span>${arr(g.pot).length} in the hat</span></div>`},
 review() {const g = G(), t = curTeam(), got = arr(g.got), n = got.filter(id => (g.flags || {})[id]).length, last = (g.pos || 0) === arr(g.turnOrder).length - 1, can = isHost() || myTeam() === t;
