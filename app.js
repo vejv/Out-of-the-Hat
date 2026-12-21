@@ -62,13 +62,14 @@ const cf = document.getElementById('confetti');
 if (!calm()) cf.innerHTML = Array.from({length: 22}, () => `<i style="left:${Math.random() * 100}%;background:${pick(PARTY)};animation-duration:${8 + Math.random() * 10}s;animation-delay:-${Math.random() * 18}s;width:${6 + Math.random() * 8}px;border-radius:${Math.random() < .4 ? '50%' : '3px'}"></i>`).join('');
 
 /* ---------- stickers ---------- */
-const faces = () => {const f = R && R.stickers && arr(R.stickers.faces); return f && f.length ? f : EMOJI};
+const faces = () => {const f = R && R.stickers && arr(R.stickers.faces).filter(isImg); return f && f.length ? f : EMOJI};
 const polas = () => R && R.stickers ? arr(R.stickers.polas) : [];
-const bob = (f, cls = '', style = '') => f.startsWith('data:') || f.startsWith('http')
-  ? `<img class="bob ${cls}" src="${esc(f)}" alt="" style="${style}">`
-  : `<span class="bob emo ${cls}" style="${style};background:${pick(TC)}">${f}</span>`;
+const isImg = f => typeof f === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(f);
+const bob = (f, cls = '', style = '') => isImg(f)
+  ? `<img class="bob ${cls}" src="${f}" alt="" style="${style}">`
+  : `<span class="bob emo ${cls}" style="${style};background:${pick(TC)}">${esc(String(f ?? '').slice(0, 8))}</span>`;
 const says = t => `<div class="says">${bob(pick(faces()), '', '--r:-6deg')}<span class="bub">${esc(t)}</span></div>`;
-const pola = (src, cap, r) => `<figure class="pola" style="--r:${r}deg"><img src="${esc(src)}" alt=""><figcaption>${esc(cap)}</figcaption></figure>`;
+const pola = (src, cap, r) => !isImg(src) ? '' : `<figure class="pola" style="--r:${r}deg"><img src="${esc(src)}" alt=""><figcaption>${esc(cap)}</figcaption></figure>`;
 let cameoEl;
 function cameo(kind) {const el = document.createElement('div'), side = Math.random() < .5 ? 'l' : 'r';
   el.className = 'cameo ' + side; el.innerHTML = `${bob(pick(faces()))}<span class="bub">${esc(pick(SAY[kind]))}</span>`;
